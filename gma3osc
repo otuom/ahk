@@ -1,0 +1,74 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+; --- INSTÄLLNINGAR ---
+global targetIP := "127.0.0.1"   ; Mottagarens IP (t.ex. grandMA3 på samma dator)
+global targetPort := "8000"      ; Mottagarens OSC-port
+
+; Skapa en unik sökväg för det temporära Python-skriptet
+global pyScriptPath := A_Temp "\ahk_osc_sender.py"
+
+; Skriv Python-koden direkt från AHK till den temporära filen vid uppstart
+FileDelete(pyScriptPath) ; Rensa om en gammal fil ligger kvar
+FileAppend(GetPythonCode(), pyScriptPath, "UTF-8")
+
+; Städa bort den temporära filen när AHK-skriptet stängs av
+OnExit((*) => (FileDelete(pyScriptPath), 0))
+
+
+; --- GLOBALA HOTKEYS ---
+
+; Ctrl + Skift + F1: Skicka ett textkommando (Sträng)
+^+F1:: {
+    SendOSC("/cmd", "Fixture 1 At Full")
+}
+
+; Ctrl + Skift + F2: Skicka ett numeriskt värde (Heltal)
+^+F2:: {
+    SendOSC("/grandma3/fader/201", "100")
+}
+
+; Ctrl + Skift + F3: Skicka ett flyttal (Mellan 0.0 och 1.0)
+^+F3:: {
+    SendOSC("/grandma3/fader/201", "0.75")
+}
+
+
+; --- HJÄLPFUNKTIONER ---
+
+; Funktion som kör den inbyggda Python-koden i bakgrunden
+SendOSC(oscAddress, value) {
+    ; Bygger kommandot: pythonw.exe "sökväg" IP Port Adress Värde
+    ; "pythonw.exe" används istället för "python.exe" för att helt slippa svarta popups
+    cmd := Format('pythonw.exe "{1}" "{2}" {3} "{4}" "{5}"', pyScriptPath, targetIP, targetPort, oscAddress, value)
+    Run(cmd, , "Hide")
+}
+
+; Den inbyggda Python-koden som textsträng
+GetPythonCode() {
+    return "
+    (
+    import sys
+    from pythonosc import udp_client
+
+    if __name__ == '__main__':
+        # Tar emot argumenten från AHK
+        ip = sys.argv[1]
+        port = int(sys.argv[2])
+        address = sys.argv[3]
+        val = sys.argv[4]
+        
+        client = udp_client.SimpleUDPClient(ip, port)
+        
+        # Försök konvertera värdet till rätt datatyp för OSC
+        try:
+            if '.' in val:
+                val = float(val)
+            else:
+                val = int(val)
+        except ValueError:
+            pass  # Behåll som sträng om det inte är en siffra
+            
+        client.send_message(address, val)
+    )"
+}
